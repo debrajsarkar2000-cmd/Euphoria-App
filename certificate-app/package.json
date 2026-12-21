@@ -1,0 +1,16 @@
+{
+  "name": "euphoria-certificate-admin",
+  "version": "1.0.0",
+  "description": "Euphoria Live Classes - Admin Certificate Generator & WhatsApp Sender",
+  "private": true,
+  "scripts": {
+    "cap:sync": "npx cap sync android"
+  },
+  "dependencies": {
+    "@capacitor/core": "^7.0.0"
+  },
+  "devDependencies": {
+    "@capacitor/android": "^7.0.0",
+    "@capacitor/cli": "^7.0.0"
+  }
+}
