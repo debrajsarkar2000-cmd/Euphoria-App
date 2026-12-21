@@ -37,22 +37,6 @@ public class WhatsAppSharePlugin extends Plugin {
         }
     }
 
-    private String resolveWhatsAppPackage(PackageManager pm, String requestedPkg) {
-        if (requestedPkg == null || requestedPkg.isEmpty()) {
-            return "";
-        }
-        if (isPackageInstalled(pm, requestedPkg)) {
-            return requestedPkg;
-        }
-        if (isPackageInstalled(pm, "com.whatsapp.w4b")) {
-            return "com.whatsapp.w4b";
-        }
-        if (isPackageInstalled(pm, "com.whatsapp")) {
-            return "com.whatsapp";
-        }
-        return "";
-    }
-
     @PluginMethod
     public void shareCertificate(PluginCall call) {
         String base64 = call.getString("base64");
@@ -65,10 +49,7 @@ public class WhatsAppSharePlugin extends Plugin {
         String safeName = new File(rawName).getName();
         if (!safeName.endsWith(".png")) safeName += ".png";
 
-        String phone = call.getString("phone", "").replaceAll("\\D+", "");
         String caption = call.getString("caption", "");
-        String requestedPkg = call.getString("packageName", "");
-        boolean useDirectJid = Boolean.TRUE.equals(call.getBoolean("useDirectJid", false));
 
         try {
             byte[] bytes = Base64.decode(base64, Base64.DEFAULT);
@@ -94,33 +75,39 @@ public class WhatsAppSharePlugin extends Plugin {
             intent.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
 
             PackageManager pm = getContext().getPackageManager();
-            String resolvedPkg = resolveWhatsAppPackage(pm, requestedPkg);
+            boolean hasWa = isPackageInstalled(pm, "com.whatsapp");
+            boolean hasW4b = isPackageInstalled(pm, "com.whatsapp.w4b");
 
+            String chosenPkg = "chooser";
             final Intent launchIntent;
-            if (!resolvedPkg.isEmpty()) {
-                intent.setPackage(resolvedPkg);
-                if (useDirectJid && !phone.isEmpty()) {
-                    intent.putExtra("jid", phone + "@s.whatsapp.net");
-                }
-                getContext().grantUriPermission(resolvedPkg, contentUri, Intent.FLAG_GRANT_READ_URI_PERMISSION);
+            if (hasWa && !hasW4b) {
+                intent.setPackage("com.whatsapp");
+                getContext().grantUriPermission("com.whatsapp", contentUri, Intent.FLAG_GRANT_READ_URI_PERMISSION);
                 if (intent.resolveActivity(pm) != null) {
                     launchIntent = intent;
+                    chosenPkg = "WhatsApp";
                 } else {
                     intent.setPackage(null);
-                    intent.removeExtra("jid");
-                    Intent chooser = Intent.createChooser(intent, "Send Certificate via");
-                    chooser.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
-                    launchIntent = chooser;
-                    resolvedPkg = "chooser";
+                    launchIntent = Intent.createChooser(intent, "Send Certificate via WhatsApp");
+                }
+            } else if (hasW4b && !hasWa) {
+                intent.setPackage("com.whatsapp.w4b");
+                getContext().grantUriPermission("com.whatsapp.w4b", contentUri, Intent.FLAG_GRANT_READ_URI_PERMISSION);
+                if (intent.resolveActivity(pm) != null) {
+                    launchIntent = intent;
+                    chosenPkg = "WhatsApp Business";
+                } else {
+                    intent.setPackage(null);
+                    launchIntent = Intent.createChooser(intent, "Send Certificate via WhatsApp");
                 }
             } else {
-                Intent chooser = Intent.createChooser(intent, "Send Certificate via");
+                // Both or unknown: open Android chooser so user picks WhatsApp / WA Business
+                Intent chooser = Intent.createChooser(intent, "Send Certificate via WhatsApp");
                 chooser.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
                 launchIntent = chooser;
-                resolvedPkg = "chooser";
             }
 
-            final String finalPkg = resolvedPkg;
+            final String finalPkg = chosenPkg;
             Activity activity = getActivity();
             if (activity == null) {
                 call.reject("Activity unavailable");
@@ -151,26 +138,28 @@ public class WhatsAppSharePlugin extends Plugin {
             return;
         }
         String text = call.getString("text", "");
-        String requestedPkg = call.getString("packageName", "");
 
         try {
-            String url = "https://api.whatsapp.com/send?phone=" + Uri.encode(phone);
-            if (!text.isEmpty()) {
-                url += "&text=" + Uri.encode(text);
-            }
-
-            Intent intent = new Intent(Intent.ACTION_VIEW, Uri.parse(url));
             PackageManager pm = getContext().getPackageManager();
-            String resolvedPkg = resolveWhatsAppPackage(pm, requestedPkg);
-            if (!resolvedPkg.isEmpty()) {
-                intent.setPackage(resolvedPkg);
-                if (intent.resolveActivity(pm) == null) {
-                    intent.setPackage(null);
-                    resolvedPkg = "browser";
-                }
+            String deepUrl = "whatsapp://send?phone=" + Uri.encode(phone);
+            if (!text.isEmpty()) {
+                deepUrl += "&text=" + Uri.encode(text);
             }
 
-            final String finalPkg = resolvedPkg.isEmpty() ? "default" : resolvedPkg;
+            Intent deepIntent = new Intent(Intent.ACTION_VIEW, Uri.parse(deepUrl));
+            Intent chosenIntent = null;
+
+            if (deepIntent.resolveActivity(pm) != null) {
+                chosenIntent = deepIntent;
+            } else {
+                String webUrl = "https://wa.me/" + Uri.encode(phone);
+                if (!text.isEmpty()) {
+                    webUrl += "?text=" + Uri.encode(text);
+                }
+                chosenIntent = new Intent(Intent.ACTION_VIEW, Uri.parse(webUrl));
+            }
+
+            final Intent launchIntent = chosenIntent;
             Activity activity = getActivity();
             if (activity == null) {
                 call.reject("Activity unavailable");
@@ -179,10 +168,9 @@ public class WhatsAppSharePlugin extends Plugin {
 
             activity.runOnUiThread(() -> {
                 try {
-                    activity.startActivity(intent);
+                    activity.startActivity(launchIntent);
                     JSObject ret = new JSObject();
                     ret.put("opened", true);
-                    ret.put("package", finalPkg);
                     call.resolve(ret);
                 } catch (Exception ex) {
                     call.reject("Unable to open chat: " + ex.getMessage(), ex);

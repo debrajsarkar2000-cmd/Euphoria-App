@@ -1,9 +1,6 @@
 (function () {
   const STORAGE_HISTORY = 'euphoria_cert_history_v1';
   const STORAGE_LAST_COURSE = 'euphoria_cert_last_course_v1';
-  const STORAGE_WA_TARGET = 'euphoria_cert_wa_target_v1';
-
-  const STORAGE_DIRECT_JID = 'euphoria_cert_direct_jid_v1';
 
   const els = {
     studentName: document.getElementById('studentName'),
@@ -14,18 +11,15 @@
     issueDate: document.getElementById('issueDate'),
     nativeDatePicker: document.getElementById('nativeDatePicker'),
     certCanvas: document.getElementById('certCanvas'),
-    directJidToggle: document.getElementById('directJidToggle'),
     sendWaBtn: document.getElementById('sendWaBtn'),
     downloadPngBtn: document.getElementById('downloadPngBtn'),
     openChatBtn: document.getElementById('openChatBtn'),
     actionStatus: document.getElementById('actionStatus'),
     historyList: document.getElementById('historyList'),
     toast: document.getElementById('statusToast'),
-    pillBtns: document.querySelectorAll('.pill-btn'),
   };
 
   let allCourses = [];
-  let waTarget = localStorage.getItem(STORAGE_WA_TARGET) || 'com.whatsapp.w4b';
   let renderTimer = null;
 
   function setStatus(msg, isError) {
@@ -35,12 +29,12 @@
     els.actionStatus.hidden = !msg;
   }
 
-  function showToast(msg) {
-    setStatus(msg, false);
+  function showToast(msg, isError) {
+    setStatus(msg, !!isError);
     els.toast.textContent = msg;
     els.toast.classList.add('show');
     clearTimeout(showToast._t);
-    showToast._t = setTimeout(() => els.toast.classList.remove('show'), 2800);
+    showToast._t = setTimeout(() => els.toast.classList.remove('show'), 3200);
   }
 
   function formatOrdinalDate(dateObj) {
@@ -73,6 +67,20 @@
       .slice(0, 48) || 'certificate';
   }
 
+  function getNativePlugin() {
+    const cap = window.Capacitor;
+    if (!cap) return null;
+    if (cap.Plugins && cap.Plugins.WhatsAppShare) return cap.Plugins.WhatsAppShare;
+    if (typeof cap.nativePromise === 'function') {
+      return {
+        shareCertificate: (opts) => cap.nativePromise('WhatsAppShare', 'shareCertificate', opts),
+        openChat: (opts) => cap.nativePromise('WhatsAppShare', 'openChat', opts),
+        saveToDownloads: (opts) => cap.nativePromise('WhatsAppShare', 'saveToDownloads', opts),
+      };
+    }
+    return null;
+  }
+
   function scheduleRender() {
     clearTimeout(renderTimer);
     renderTimer = setTimeout(() => {
@@ -82,12 +90,6 @@
         issueDate: els.issueDate.value,
       }).catch((err) => console.error('Render error:', err));
     }, 60);
-  }
-
-  function updateWaPills() {
-    els.pillBtns.forEach((btn) => {
-      btn.classList.toggle('active', btn.dataset.pkg === waTarget);
-    });
   }
 
   function saveHistory(entry) {
@@ -128,7 +130,7 @@
 
       const subEl = document.createElement('div');
       subEl.className = 'history-sub';
-      subEl.textContent = `+${item.phone} • ${item.courseName} • ${item.issueDate}`;
+      subEl.textContent = `${item.phone ? '+' + item.phone + ' • ' : ''}${item.courseName} • ${item.issueDate}`;
 
       meta.appendChild(nameEl);
       meta.appendChild(subEl);
@@ -139,7 +141,7 @@
       btn.textContent = 'Load';
       btn.addEventListener('click', () => {
         els.studentName.value = item.studentName;
-        els.whatsappNumber.value = item.rawPhone || item.phone.replace(/^91/, '');
+        els.whatsappNumber.value = item.rawPhone || (item.phone ? item.phone.replace(/^91/, '') : '');
         els.courseName.value = item.courseName;
         els.issueDate.value = item.issueDate;
         scheduleRender();
@@ -189,6 +191,15 @@
     return els.certCanvas.toDataURL('image/png');
   }
 
+  function triggerDownload(dataUrl, fileName) {
+    const a = document.createElement('a');
+    a.href = dataUrl;
+    a.download = fileName;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+  }
+
   async function handleSendWhatsApp() {
     const studentName = els.studentName.value.trim();
     const courseName = els.courseName.value.trim();
@@ -196,22 +207,18 @@
     const fullPhone = cleanPhone(els.countryCode.value, els.whatsappNumber.value);
 
     if (!studentName) {
-      showToast('Please enter Student Name');
+      showToast('Please enter Student Name', true);
       els.studentName.focus();
       return;
     }
-    if (!fullPhone || fullPhone.length < 10) {
-      showToast('Please enter a valid WhatsApp Number');
-      els.whatsappNumber.focus();
-      return;
-    }
     if (!courseName) {
-      showToast('Please enter or select Course Name');
+      showToast('Please enter or select Course Name', true);
       els.courseName.focus();
       return;
     }
 
     localStorage.setItem(STORAGE_LAST_COURSE, courseName);
+    setStatus('Preparing certificate...', false);
 
     try {
       const dataUrl = await renderPngDataUrl();
@@ -229,22 +236,17 @@
       });
 
       const plugin = getNativePlugin();
-
       if (plugin) {
-        setStatus('Generating & opening WhatsApp...', false);
         const res = await plugin.shareCertificate({
           base64,
           fileName,
           phone: fullPhone,
           caption,
-          packageName: waTarget === 'chooser' ? '' : waTarget,
-          useDirectJid: !!(els.directJidToggle && els.directJidToggle.checked),
         });
         showToast(`Opened ${(res && res.package) || 'WhatsApp'} with certificate`);
         return;
       }
 
-      // Fallback when tested in Desktop/Mobile web browser outside APK
       const blob = await (await fetch(dataUrl)).blob();
       const file = new File([blob], fileName, { type: 'image/png' });
       if (navigator.canShare && navigator.canShare({ files: [file] })) {
@@ -255,38 +257,16 @@
         });
       } else {
         triggerDownload(dataUrl, fileName);
-        window.open(`https://wa.me/${fullPhone}?text=${encodeURIComponent(caption)}`, '_blank');
-        showToast('Certificate downloaded. Attach it in the opened WhatsApp chat.');
+        if (fullPhone) {
+          window.open(`https://wa.me/${fullPhone}?text=${encodeURIComponent(caption)}`, '_blank');
+        }
+        showToast('Certificate downloaded.');
       }
     } catch (err) {
       console.error(err);
       const msg = (err && (err.message || err.errorMessage)) || String(err);
-      setStatus('WhatsApp open failed: ' + msg, true);
-      showToast('Could not open WhatsApp: ' + msg);
+      showToast('Could not open WhatsApp: ' + msg, true);
     }
-  }
-
-  function getNativePlugin() {
-    const cap = window.Capacitor;
-    if (!cap) return null;
-    if (cap.Plugins && cap.Plugins.WhatsAppShare) return cap.Plugins.WhatsAppShare;
-    if (typeof cap.nativePromise === 'function') {
-      return {
-        shareCertificate: (opts) => cap.nativePromise('WhatsAppShare', 'shareCertificate', opts),
-        openChat: (opts) => cap.nativePromise('WhatsAppShare', 'openChat', opts),
-        saveToDownloads: (opts) => cap.nativePromise('WhatsAppShare', 'saveToDownloads', opts),
-      };
-    }
-    return null;
-  }
-
-  function triggerDownload(dataUrl, fileName) {
-    const a = document.createElement('a');
-    a.href = dataUrl;
-    a.download = fileName;
-    document.body.appendChild(a);
-    a.click();
-    a.remove();
   }
 
   async function handleDownloadPng() {
@@ -318,22 +298,23 @@
     const fullPhone = cleanPhone(els.countryCode.value, els.whatsappNumber.value);
 
     if (!studentName) {
-      showToast('Please enter Student Name');
+      showToast('Please enter Student Name', true);
       els.studentName.focus();
       return;
     }
     if (!fullPhone || fullPhone.length < 10) {
-      showToast('Enter a valid WhatsApp Number first');
+      showToast('Enter a valid 10-digit WhatsApp Number first', true);
       els.whatsappNumber.focus();
       return;
     }
     if (!courseName) {
-      showToast('Please enter or select Course Name');
+      showToast('Please enter or select Course Name', true);
       els.courseName.focus();
       return;
     }
 
     localStorage.setItem(STORAGE_LAST_COURSE, courseName);
+    setStatus('Saving certificate & opening student chat...', false);
 
     try {
       const dataUrl = await renderPngDataUrl();
@@ -360,7 +341,6 @@
         await plugin.openChat({
           phone: fullPhone,
           text,
-          packageName: waTarget === 'chooser' ? '' : waTarget,
         });
         showToast('Saved cert to Gallery & opened WhatsApp chat!');
         return;
@@ -371,8 +351,7 @@
     } catch (err) {
       console.error(err);
       const msg = (err && (err.message || err.errorMessage)) || String(err);
-      setStatus('Open chat failed: ' + msg, true);
-      showToast('Open chat failed: ' + msg);
+      showToast('Open chat failed: ' + msg, true);
     }
   }
 
@@ -381,13 +360,6 @@
     const lastCourse = localStorage.getItem(STORAGE_LAST_COURSE);
     els.courseName.value = lastCourse || '15 Days Baking Diploma Course';
 
-    if (els.directJidToggle) {
-      els.directJidToggle.checked = localStorage.getItem(STORAGE_DIRECT_JID) === '1';
-      els.directJidToggle.addEventListener('change', () => {
-        localStorage.setItem(STORAGE_DIRECT_JID, els.directJidToggle.checked ? '1' : '0');
-      });
-    }
-
     try {
       const resp = await fetch('data/courses.json');
       allCourses = await resp.json();
@@ -395,7 +367,6 @@
       console.warn('Could not load courses.json:', e);
     }
 
-    updateWaPills();
     renderHistory();
 
     ['input', 'change'].forEach((ev) => {
@@ -418,14 +389,6 @@
         els.issueDate.value = formatOrdinalDate(new Date(y, m - 1, d));
         scheduleRender();
       }
-    });
-
-    els.pillBtns.forEach((btn) => {
-      btn.addEventListener('click', () => {
-        waTarget = btn.dataset.pkg;
-        localStorage.setItem(STORAGE_WA_TARGET, waTarget);
-        updateWaPills();
-      });
     });
 
     els.sendWaBtn.addEventListener('click', handleSendWhatsApp);
