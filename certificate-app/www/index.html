@@ -76,17 +76,24 @@
         <button type="button" class="pill-btn" data-pkg="chooser">Ask App</button>
       </div>
 
+      <label class="toggle-row">
+        <input id="directJidToggle" type="checkbox" />
+        <span>Auto-jump to number (works for saved contacts)</span>
+      </label>
+
       <button id="sendWaBtn" type="button" class="btn-primary">
         <span>Generate &amp; Send on WhatsApp</span>
       </button>
 
       <div class="secondary-actions">
+        <button id="openChatBtn" type="button" class="btn-secondary">Open Chat + Save Cert</button>
         <button id="downloadPngBtn" type="button" class="btn-secondary">Save Image (PNG)</button>
-        <button id="openChatBtn" type="button" class="btn-secondary">Open Chat Only</button>
       </div>
 
+      <div id="actionStatus" class="action-status" hidden></div>
+
       <p class="helper-note">
-        Zero-cost mode: opens the selected WhatsApp app with the generated certificate attached for this student — just tap Send.
+        Tip: For unsaved numbers, tap <b>Open Chat + Save Cert</b> to jump into the student's WhatsApp chat with the certificate saved at the top of your Gallery — or use <b>Generate &amp; Send on WhatsApp</b> to share directly.
       </p>
     </section>
 

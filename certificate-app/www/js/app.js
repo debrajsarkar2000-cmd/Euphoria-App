@@ -3,6 +3,8 @@
   const STORAGE_LAST_COURSE = 'euphoria_cert_last_course_v1';
   const STORAGE_WA_TARGET = 'euphoria_cert_wa_target_v1';
 
+  const STORAGE_DIRECT_JID = 'euphoria_cert_direct_jid_v1';
+
   const els = {
     studentName: document.getElementById('studentName'),
     countryCode: document.getElementById('countryCode'),
@@ -12,9 +14,11 @@
     issueDate: document.getElementById('issueDate'),
     nativeDatePicker: document.getElementById('nativeDatePicker'),
     certCanvas: document.getElementById('certCanvas'),
+    directJidToggle: document.getElementById('directJidToggle'),
     sendWaBtn: document.getElementById('sendWaBtn'),
     downloadPngBtn: document.getElementById('downloadPngBtn'),
     openChatBtn: document.getElementById('openChatBtn'),
+    actionStatus: document.getElementById('actionStatus'),
     historyList: document.getElementById('historyList'),
     toast: document.getElementById('statusToast'),
     pillBtns: document.querySelectorAll('.pill-btn'),
@@ -24,7 +28,15 @@
   let waTarget = localStorage.getItem(STORAGE_WA_TARGET) || 'com.whatsapp.w4b';
   let renderTimer = null;
 
+  function setStatus(msg, isError) {
+    if (!els.actionStatus) return;
+    els.actionStatus.textContent = msg;
+    els.actionStatus.classList.toggle('error', !!isError);
+    els.actionStatus.hidden = !msg;
+  }
+
   function showToast(msg) {
+    setStatus(msg, false);
     els.toast.textContent = msg;
     els.toast.classList.add('show');
     clearTimeout(showToast._t);
@@ -216,16 +228,19 @@
         createdAt: new Date().toISOString(),
       });
 
-      const plugin = window.Capacitor && window.Capacitor.Plugins && window.Capacitor.Plugins.WhatsAppShare;
+      const plugin = getNativePlugin();
+
       if (plugin) {
-        await plugin.shareCertificate({
+        setStatus('Generating & opening WhatsApp...', false);
+        const res = await plugin.shareCertificate({
           base64,
           fileName,
           phone: fullPhone,
           caption,
           packageName: waTarget === 'chooser' ? '' : waTarget,
+          useDirectJid: !!(els.directJidToggle && els.directJidToggle.checked),
         });
-        showToast('Opening WhatsApp with certificate...');
+        showToast(`Opened ${(res && res.package) || 'WhatsApp'} with certificate`);
         return;
       }
 
@@ -245,8 +260,24 @@
       }
     } catch (err) {
       console.error(err);
-      showToast('Could not open WhatsApp: ' + (err.message || err));
+      const msg = (err && (err.message || err.errorMessage)) || String(err);
+      setStatus('WhatsApp open failed: ' + msg, true);
+      showToast('Could not open WhatsApp: ' + msg);
     }
+  }
+
+  function getNativePlugin() {
+    const cap = window.Capacitor;
+    if (!cap) return null;
+    if (cap.Plugins && cap.Plugins.WhatsAppShare) return cap.Plugins.WhatsAppShare;
+    if (typeof cap.nativePromise === 'function') {
+      return {
+        shareCertificate: (opts) => cap.nativePromise('WhatsAppShare', 'shareCertificate', opts),
+        openChat: (opts) => cap.nativePromise('WhatsAppShare', 'openChat', opts),
+        saveToDownloads: (opts) => cap.nativePromise('WhatsAppShare', 'saveToDownloads', opts),
+      };
+    }
+    return null;
   }
 
   function triggerDownload(dataUrl, fileName) {
@@ -263,14 +294,14 @@
     const dataUrl = await renderPngDataUrl();
     const fileName = `Certificate_${sanitizeFilename(studentName)}.png`;
 
-    const plugin = window.Capacitor && window.Capacitor.Plugins && window.Capacitor.Plugins.WhatsAppShare;
+    const plugin = getNativePlugin();
     if (plugin && plugin.saveToDownloads) {
       try {
         const res = await plugin.saveToDownloads({
           base64: dataUrl.split(',')[1],
           fileName,
         });
-        showToast(`Saved: ${res.savedName || fileName}`);
+        showToast(`Saved to Gallery: ${res.savedName || fileName}`);
         return;
       } catch (err) {
         console.warn('Native save fallback:', err);
@@ -280,22 +311,82 @@
     showToast('Certificate PNG saved!');
   }
 
-  function handleOpenChatOnly() {
-    const studentName = els.studentName.value.trim() || 'Student';
-    const courseName = els.courseName.value.trim() || 'Course';
+  async function handleOpenChatOnly() {
+    const studentName = els.studentName.value.trim();
+    const courseName = els.courseName.value.trim();
+    const issueDate = els.issueDate.value.trim();
     const fullPhone = cleanPhone(els.countryCode.value, els.whatsappNumber.value);
-    if (!fullPhone || fullPhone.length < 10) {
-      showToast('Enter a valid WhatsApp Number first');
+
+    if (!studentName) {
+      showToast('Please enter Student Name');
+      els.studentName.focus();
       return;
     }
-    const text = `Congratulations ${studentName}! Here is your Certificate of Achievement for "${courseName}" from Euphoria Live Classes.`;
-    window.open(`https://wa.me/${fullPhone}?text=${encodeURIComponent(text)}`, '_blank');
+    if (!fullPhone || fullPhone.length < 10) {
+      showToast('Enter a valid WhatsApp Number first');
+      els.whatsappNumber.focus();
+      return;
+    }
+    if (!courseName) {
+      showToast('Please enter or select Course Name');
+      els.courseName.focus();
+      return;
+    }
+
+    localStorage.setItem(STORAGE_LAST_COURSE, courseName);
+
+    try {
+      const dataUrl = await renderPngDataUrl();
+      const fileName = `Certificate_${sanitizeFilename(studentName)}.png`;
+      const text = `Congratulations ${studentName}! Here is your Certificate of Achievement for completing "${courseName}" from Euphoria Live Classes.`;
+
+      saveHistory({
+        studentName,
+        courseName,
+        issueDate,
+        phone: fullPhone,
+        rawPhone: els.whatsappNumber.value.trim(),
+        createdAt: new Date().toISOString(),
+      });
+
+      const plugin = getNativePlugin();
+      if (plugin) {
+        if (plugin.saveToDownloads) {
+          await plugin.saveToDownloads({
+            base64: dataUrl.split(',')[1],
+            fileName,
+          });
+        }
+        await plugin.openChat({
+          phone: fullPhone,
+          text,
+          packageName: waTarget === 'chooser' ? '' : waTarget,
+        });
+        showToast('Saved cert to Gallery & opened WhatsApp chat!');
+        return;
+      }
+
+      triggerDownload(dataUrl, fileName);
+      window.open(`https://wa.me/${fullPhone}?text=${encodeURIComponent(text)}`, '_blank');
+    } catch (err) {
+      console.error(err);
+      const msg = (err && (err.message || err.errorMessage)) || String(err);
+      setStatus('Open chat failed: ' + msg, true);
+      showToast('Open chat failed: ' + msg);
+    }
   }
 
   async function init() {
     els.issueDate.value = formatOrdinalDate(new Date());
     const lastCourse = localStorage.getItem(STORAGE_LAST_COURSE);
     els.courseName.value = lastCourse || '15 Days Baking Diploma Course';
+
+    if (els.directJidToggle) {
+      els.directJidToggle.checked = localStorage.getItem(STORAGE_DIRECT_JID) === '1';
+      els.directJidToggle.addEventListener('change', () => {
+        localStorage.setItem(STORAGE_DIRECT_JID, els.directJidToggle.checked ? '1' : '0');
+      });
+    }
 
     try {
       const resp = await fetch('data/courses.json');

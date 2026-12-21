@@ -58,8 +58,8 @@ jobs:
         uses: softprops/action-gh-release@v2
         if: github.ref == 'refs/heads/main'
         with:
-          tag_name: cert-admin-v1.0.0
-          name: "Euphoria Certificate Admin APK v1.0.0"
+          tag_name: cert-admin-v1.1.0
+          name: "Euphoria Certificate Admin APK v1.1.0"
           body: |
             ## Euphoria Certificate Admin (Admin-Only APK)
             - Generates certificates matching the Euphoria Live Classes template (Student Name, Course Name, Issue Date)

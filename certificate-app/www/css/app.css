@@ -398,3 +398,38 @@ select:focus {
   margin-top: 8px;
   line-height: 1.45;
 }
+
+.toggle-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--text);
+  margin-bottom: 12px;
+  cursor: pointer;
+}
+
+.toggle-row input {
+  width: 17px;
+  height: 17px;
+  accent-color: var(--primary);
+}
+
+.action-status {
+  margin-top: 10px;
+  padding: 10px 12px;
+  border-radius: 10px;
+  font-size: 12px;
+  font-weight: 600;
+  background: #f5effa;
+  color: var(--primary);
+  border: 1px solid var(--border);
+  line-height: 1.4;
+}
+
+.action-status.error {
+  background: #fff1f1;
+  color: #b42318;
+  border-color: #f5c2c0;
+}

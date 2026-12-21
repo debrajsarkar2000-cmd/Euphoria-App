@@ -1,5 +1,6 @@
 package com.euphorialiveclasses.certadmin;
 
+import android.app.Activity;
 import android.content.ClipData;
 import android.content.ContentResolver;
 import android.content.ContentValues;
@@ -36,6 +37,22 @@ public class WhatsAppSharePlugin extends Plugin {
         }
     }
 
+    private String resolveWhatsAppPackage(PackageManager pm, String requestedPkg) {
+        if (requestedPkg == null || requestedPkg.isEmpty()) {
+            return "";
+        }
+        if (isPackageInstalled(pm, requestedPkg)) {
+            return requestedPkg;
+        }
+        if (isPackageInstalled(pm, "com.whatsapp.w4b")) {
+            return "com.whatsapp.w4b";
+        }
+        if (isPackageInstalled(pm, "com.whatsapp")) {
+            return "com.whatsapp";
+        }
+        return "";
+    }
+
     @PluginMethod
     public void shareCertificate(PluginCall call) {
         String base64 = call.getString("base64");
@@ -51,6 +68,7 @@ public class WhatsAppSharePlugin extends Plugin {
         String phone = call.getString("phone", "").replaceAll("\\D+", "");
         String caption = call.getString("caption", "");
         String requestedPkg = call.getString("packageName", "");
+        boolean useDirectJid = Boolean.TRUE.equals(call.getBoolean("useDirectJid", false));
 
         try {
             byte[] bytes = Base64.decode(base64, Base64.DEFAULT);
@@ -73,38 +91,105 @@ public class WhatsAppSharePlugin extends Plugin {
             if (!caption.isEmpty()) {
                 intent.putExtra(Intent.EXTRA_TEXT, caption);
             }
-            intent.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION | Intent.FLAG_ACTIVITY_NEW_TASK);
+            intent.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
 
             PackageManager pm = getContext().getPackageManager();
-            String resolvedPkg = "";
-            if (!requestedPkg.isEmpty()) {
-                if (isPackageInstalled(pm, requestedPkg)) {
-                    resolvedPkg = requestedPkg;
-                } else if (isPackageInstalled(pm, "com.whatsapp.w4b")) {
-                    resolvedPkg = "com.whatsapp.w4b";
-                } else if (isPackageInstalled(pm, "com.whatsapp")) {
-                    resolvedPkg = "com.whatsapp";
-                }
-            }
+            String resolvedPkg = resolveWhatsAppPackage(pm, requestedPkg);
 
+            final Intent launchIntent;
             if (!resolvedPkg.isEmpty()) {
                 intent.setPackage(resolvedPkg);
-                if (!phone.isEmpty()) {
+                if (useDirectJid && !phone.isEmpty()) {
                     intent.putExtra("jid", phone + "@s.whatsapp.net");
                 }
-                getActivity().startActivity(intent);
+                getContext().grantUriPermission(resolvedPkg, contentUri, Intent.FLAG_GRANT_READ_URI_PERMISSION);
+                if (intent.resolveActivity(pm) != null) {
+                    launchIntent = intent;
+                } else {
+                    intent.setPackage(null);
+                    intent.removeExtra("jid");
+                    Intent chooser = Intent.createChooser(intent, "Send Certificate via");
+                    chooser.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+                    launchIntent = chooser;
+                    resolvedPkg = "chooser";
+                }
             } else {
                 Intent chooser = Intent.createChooser(intent, "Send Certificate via");
                 chooser.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
-                getActivity().startActivity(chooser);
+                launchIntent = chooser;
+                resolvedPkg = "chooser";
             }
 
-            JSObject ret = new JSObject();
-            ret.put("shared", true);
-            ret.put("package", resolvedPkg.isEmpty() ? "chooser" : resolvedPkg);
-            call.resolve(ret);
+            final String finalPkg = resolvedPkg;
+            Activity activity = getActivity();
+            if (activity == null) {
+                call.reject("Activity unavailable");
+                return;
+            }
+
+            activity.runOnUiThread(() -> {
+                try {
+                    activity.startActivity(launchIntent);
+                    JSObject ret = new JSObject();
+                    ret.put("shared", true);
+                    ret.put("package", finalPkg);
+                    call.resolve(ret);
+                } catch (Exception ex) {
+                    call.reject("Unable to launch WhatsApp: " + ex.getMessage(), ex);
+                }
+            });
         } catch (Exception e) {
             call.reject("Share failed: " + e.getMessage(), e);
+        }
+    }
+
+    @PluginMethod
+    public void openChat(PluginCall call) {
+        String phone = call.getString("phone", "").replaceAll("\\D+", "");
+        if (phone.isEmpty()) {
+            call.reject("Missing phone number");
+            return;
+        }
+        String text = call.getString("text", "");
+        String requestedPkg = call.getString("packageName", "");
+
+        try {
+            String url = "https://api.whatsapp.com/send?phone=" + Uri.encode(phone);
+            if (!text.isEmpty()) {
+                url += "&text=" + Uri.encode(text);
+            }
+
+            Intent intent = new Intent(Intent.ACTION_VIEW, Uri.parse(url));
+            PackageManager pm = getContext().getPackageManager();
+            String resolvedPkg = resolveWhatsAppPackage(pm, requestedPkg);
+            if (!resolvedPkg.isEmpty()) {
+                intent.setPackage(resolvedPkg);
+                if (intent.resolveActivity(pm) == null) {
+                    intent.setPackage(null);
+                    resolvedPkg = "browser";
+                }
+            }
+
+            final String finalPkg = resolvedPkg.isEmpty() ? "default" : resolvedPkg;
+            Activity activity = getActivity();
+            if (activity == null) {
+                call.reject("Activity unavailable");
+                return;
+            }
+
+            activity.runOnUiThread(() -> {
+                try {
+                    activity.startActivity(intent);
+                    JSObject ret = new JSObject();
+                    ret.put("opened", true);
+                    ret.put("package", finalPkg);
+                    call.resolve(ret);
+                } catch (Exception ex) {
+                    call.reject("Unable to open chat: " + ex.getMessage(), ex);
+                }
+            });
+        } catch (Exception e) {
+            call.reject("Open chat failed: " + e.getMessage(), e);
         }
     }
 
