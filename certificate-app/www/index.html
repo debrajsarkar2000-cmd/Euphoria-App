@@ -39,7 +39,8 @@
       <div class="field">
         <label for="courseName">Course Name</label>
         <div class="input-wrap">
-          <input id="courseName" type="text" placeholder="Type or select course name..." autocomplete="off" />
+          <input id="courseName" class="has-clear" type="text" placeholder="Tap to type or choose recent course..." autocomplete="off" />
+          <button id="clearCourseBtn" type="button" class="clear-input-btn" aria-label="Clear course" hidden>&times;</button>
           <div id="courseSuggestions" class="course-suggestions"></div>
         </div>
       </div>

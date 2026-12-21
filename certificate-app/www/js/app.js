@@ -1,12 +1,13 @@
 (function () {
   const STORAGE_HISTORY = 'euphoria_cert_history_v1';
-  const STORAGE_LAST_COURSE = 'euphoria_cert_last_course_v1';
+  const STORAGE_RECENT_COURSES = 'euphoria_cert_recent_courses_v1';
 
   const els = {
     studentName: document.getElementById('studentName'),
     countryCode: document.getElementById('countryCode'),
     whatsappNumber: document.getElementById('whatsappNumber'),
     courseName: document.getElementById('courseName'),
+    clearCourseBtn: document.getElementById('clearCourseBtn'),
     courseSuggestions: document.getElementById('courseSuggestions'),
     issueDate: document.getElementById('issueDate'),
     nativeDatePicker: document.getElementById('nativeDatePicker'),
@@ -143,6 +144,7 @@
         els.studentName.value = item.studentName;
         els.whatsappNumber.value = item.rawPhone || (item.phone ? item.phone.replace(/^91/, '') : '');
         els.courseName.value = item.courseName;
+        updateClearCourseBtn();
         els.issueDate.value = item.issueDate;
         scheduleRender();
         window.scrollTo({ top: 0, behavior: 'smooth' });
@@ -154,29 +156,78 @@
     });
   }
 
+  function loadRecentCourses() {
+    try {
+      const list = JSON.parse(localStorage.getItem(STORAGE_RECENT_COURSES) || '[]');
+      return Array.isArray(list) ? list : [];
+    } catch {
+      return [];
+    }
+  }
+
+  function saveRecentCourse(courseName) {
+    const clean = (courseName || '').trim();
+    if (!clean) return;
+    const lower = clean.toLowerCase();
+    const list = loadRecentCourses().filter((c) => c.trim().toLowerCase() !== lower);
+    list.unshift(clean);
+    localStorage.setItem(STORAGE_RECENT_COURSES, JSON.stringify(list.slice(0, 30)));
+  }
+
+  function updateClearCourseBtn() {
+    if (els.clearCourseBtn) {
+      els.clearCourseBtn.hidden = !els.courseName.value.trim();
+    }
+  }
+
   function renderSuggestions(query) {
     const q = (query || '').trim().toLowerCase();
-    const matches = q
-      ? allCourses.filter((c) => c.toLowerCase().includes(q)).slice(0, 20)
-      : allCourses.slice(0, 20);
+    const recent = loadRecentCourses();
+    const recentMatches = q
+      ? recent.filter((c) => c.toLowerCase().includes(q))
+      : recent;
 
-    if (!matches.length) {
+    const seen = new Set(recentMatches.map((c) => c.toLowerCase()));
+    const catalogMatches = (q
+      ? allCourses.filter((c) => c.toLowerCase().includes(q))
+      : allCourses
+    ).filter((c) => !seen.has(c.toLowerCase()));
+
+    const combined = [
+      ...recentMatches.map((title) => ({ title, isRecent: true })),
+      ...catalogMatches.slice(0, 20).map((title) => ({ title, isRecent: false })),
+    ];
+
+    if (!combined.length) {
       els.courseSuggestions.classList.remove('open');
       return;
     }
 
     els.courseSuggestions.innerHTML = '';
-    matches.forEach((title) => {
+    combined.forEach(({ title, isRecent }) => {
       const div = document.createElement('div');
       div.className = 'course-item';
-      div.textContent = title;
-      div.addEventListener('mousedown', (e) => {
+
+      const textSpan = document.createElement('span');
+      textSpan.textContent = title;
+      div.appendChild(textSpan);
+
+      if (isRecent) {
+        const badge = document.createElement('span');
+        badge.className = 'course-badge';
+        badge.textContent = 'Recent';
+        div.appendChild(badge);
+      }
+
+      const selectCourse = (e) => {
         e.preventDefault();
         els.courseName.value = title;
-        localStorage.setItem(STORAGE_LAST_COURSE, title);
+        updateClearCourseBtn();
         els.courseSuggestions.classList.remove('open');
         scheduleRender();
-      });
+      };
+      div.addEventListener('pointerdown', selectCourse);
+      div.addEventListener('mousedown', selectCourse);
       els.courseSuggestions.appendChild(div);
     });
     els.courseSuggestions.classList.add('open');
@@ -217,7 +268,7 @@
       return;
     }
 
-    localStorage.setItem(STORAGE_LAST_COURSE, courseName);
+    saveRecentCourse(courseName);
     setStatus('Preparing certificate...', false);
 
     try {
@@ -271,6 +322,8 @@
 
   async function handleDownloadPng() {
     const studentName = els.studentName.value.trim() || 'Student';
+    const courseName = els.courseName.value.trim();
+    if (courseName) saveRecentCourse(courseName);
     const dataUrl = await renderPngDataUrl();
     const fileName = `Certificate_${sanitizeFilename(studentName)}.png`;
 
@@ -313,7 +366,7 @@
       return;
     }
 
-    localStorage.setItem(STORAGE_LAST_COURSE, courseName);
+    saveRecentCourse(courseName);
     setStatus('Saving certificate & opening student chat...', false);
 
     try {
@@ -357,8 +410,8 @@
 
   async function init() {
     els.issueDate.value = formatOrdinalDate(new Date());
-    const lastCourse = localStorage.getItem(STORAGE_LAST_COURSE);
-    els.courseName.value = lastCourse || '15 Days Baking Diploma Course';
+    els.courseName.value = '';
+    updateClearCourseBtn();
 
     try {
       const resp = await fetch('data/courses.json');
@@ -375,13 +428,25 @@
     });
 
     els.courseName.addEventListener('input', () => {
+      updateClearCourseBtn();
       renderSuggestions(els.courseName.value);
       scheduleRender();
     });
     els.courseName.addEventListener('focus', () => renderSuggestions(els.courseName.value));
+    els.courseName.addEventListener('click', () => renderSuggestions(els.courseName.value));
     els.courseName.addEventListener('blur', () => {
-      setTimeout(() => els.courseSuggestions.classList.remove('open'), 150);
+      setTimeout(() => els.courseSuggestions.classList.remove('open'), 200);
     });
+
+    if (els.clearCourseBtn) {
+      els.clearCourseBtn.addEventListener('click', () => {
+        els.courseName.value = '';
+        updateClearCourseBtn();
+        renderSuggestions('');
+        scheduleRender();
+        els.courseName.focus();
+      });
+    }
 
     els.nativeDatePicker.addEventListener('change', () => {
       if (els.nativeDatePicker.value) {
