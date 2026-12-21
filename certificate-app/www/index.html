@@ -1,0 +1,106 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>Euphoria Certificate Admin</title>
+  <link rel="stylesheet" href="css/app.css" />
+</head>
+<body>
+  <header class="topbar">
+    <div class="topbar-brand">
+      <img src="assets/logo.png" alt="Euphoria Logo" />
+      <div>
+        <div class="topbar-title">Certificate Issuer</div>
+        <div class="topbar-sub">Euphoria Live Classes • Admin Only</div>
+      </div>
+    </div>
+  </header>
+
+  <main class="container">
+    <section class="card">
+      <h2 class="card-title">
+        <span>Student &amp; Certificate Details</span>
+      </h2>
+
+      <div class="field">
+        <label for="studentName">Student Name</label>
+        <input id="studentName" type="text" placeholder="e.g. Mrs. Shampa Mukherjee" autocomplete="off" />
+      </div>
+
+      <div class="field">
+        <label for="whatsappNumber">WhatsApp Number</label>
+        <div class="phone-row">
+          <input id="countryCode" class="cc-box" type="tel" value="+91" aria-label="Country Code" />
+          <input id="whatsappNumber" type="tel" placeholder="10-digit WhatsApp number" inputmode="numeric" />
+        </div>
+      </div>
+
+      <div class="field">
+        <label for="courseName">Course Name</label>
+        <div class="input-wrap">
+          <input id="courseName" type="text" placeholder="Type or select course name..." autocomplete="off" />
+          <div id="courseSuggestions" class="course-suggestions"></div>
+        </div>
+      </div>
+
+      <div class="field">
+        <label for="issueDate">Issue Date</label>
+        <div class="date-row">
+          <input id="issueDate" type="text" placeholder="e.g. 21st Dec 2026" />
+          <div class="date-picker-btn">
+            Pick
+            <input id="nativeDatePicker" type="date" aria-label="Pick Date" />
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section class="card">
+      <h2 class="card-title">
+        <span>Live Certificate Preview</span>
+      </h2>
+      <div class="preview-frame">
+        <canvas id="certCanvas"></canvas>
+      </div>
+    </section>
+
+    <section class="card">
+      <h2 class="card-title">
+        <span>Send via WhatsApp</span>
+      </h2>
+
+      <div class="wa-target-pills" role="group" aria-label="Select WhatsApp app">
+        <button type="button" class="pill-btn" data-pkg="com.whatsapp.w4b">WA Business</button>
+        <button type="button" class="pill-btn" data-pkg="com.whatsapp">WhatsApp</button>
+        <button type="button" class="pill-btn" data-pkg="chooser">Ask App</button>
+      </div>
+
+      <button id="sendWaBtn" type="button" class="btn-primary">
+        <span>Generate &amp; Send on WhatsApp</span>
+      </button>
+
+      <div class="secondary-actions">
+        <button id="downloadPngBtn" type="button" class="btn-secondary">Save Image (PNG)</button>
+        <button id="openChatBtn" type="button" class="btn-secondary">Open Chat Only</button>
+      </div>
+
+      <p class="helper-note">
+        Zero-cost mode: opens the selected WhatsApp app with the generated certificate attached for this student — just tap Send.
+      </p>
+    </section>
+
+    <section class="card">
+      <h2 class="card-title">
+        <span>Recent Issued Certificates</span>
+      </h2>
+      <div id="historyList" class="history-list"></div>
+    </section>
+  </main>
+
+  <div id="statusToast" class="status-toast"></div>
+
+  <script src="js/certificate-renderer.js"></script>
+  <script src="js/app.js"></script>
+</body>
+</html>
